@@ -468,13 +468,20 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
     </div>
 
     <div id="fl-admin-login" class="fl-mbody">
-      <div class="fl-pin-box">
-        <p>Masukkan PIN Admin untuk mengedit harga menu, topping, dan tulisan website (PIN default: <strong>1234</strong>).</p>
-        <div class="fl-pin-row">
-          <input type="password" inputmode="numeric" id="fl-pin-input" maxlength="8" placeholder="••••" aria-label="PIN Admin">
-          <button type="button" class="fl-abtn fl-dark" id="fl-pin-submit">Masuk</button>
+      <div class="fl-pin-box" style="text-align:left;max-width:360px">
+        <p style="text-align:center">Masuk dengan akun <strong>Email &amp; Password Admin</strong> untuk mengedit harga menu, topping, dan tulisan website.</p>
+        <div class="fl-form">
+          <div class="fl-field">
+            <label for="fl-auth-email">Email Admin</label>
+            <input type="email" id="fl-auth-email" autocomplete="username" placeholder="admin@pisangmoy.com">
+          </div>
+          <div class="fl-field">
+            <label for="fl-auth-pass">Password</label>
+            <input type="password" id="fl-auth-pass" autocomplete="current-password" placeholder="Masukkan password">
+          </div>
+          <button type="button" class="fl-abtn fl-dark" id="fl-auth-submit" style="width:100%;height:42px;margin-top:4px">Masuk Admin</button>
         </div>
-        <div class="fl-pin-err" id="fl-pin-err" role="alert"></div>
+        <div class="fl-pin-err" id="fl-pin-err" role="alert" style="text-align:center"></div>
       </div>
     </div>
 
@@ -522,10 +529,9 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
 
         <div class="fl-apanel" data-apanel="settings">
           <div class="fl-acard">
-            <div class="fl-acard-head"><strong>Keamanan PIN Admin</strong><span>4–8 Digit</span></div>
-            <div class="fl-form">
-              <div class="fl-field"><label for="ed-new-pin">Ganti PIN Baru</label><input id="ed-new-pin" type="password" inputmode="numeric" maxlength="8" placeholder="Kosongkan jika tidak diubah"></div>
-            </div>
+            <div class="fl-acard-head"><strong>Akun Admin Aktif</strong><span>Firebase Auth</span></div>
+            <p style="margin:0 0 12px;font-size:13px;color:var(--muted)">Login sebagai: <strong id="fl-admin-email-label" style="color:var(--ink)">-</strong></p>
+            <button type="button" class="fl-abtn fl-line" id="fl-auth-reset-btn">Kirim Email Ganti Password</button>
           </div>
           <div class="fl-acard">
             <div class="fl-acard-head"><strong>Reset Data</strong><span>Kembalikan Awal</span></div>
@@ -537,7 +543,7 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
 
       <div class="fl-afoot">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button type="button" class="fl-abtn fl-line" id="fl-admin-lock">Kunci Admin</button>
+          <button type="button" class="fl-abtn fl-line" id="fl-admin-lock">Keluar Admin</button>
           <span class="fl-sync-pill" id="fl-sync-status">Mode Lokal</span>
         </div>
         <div class="fl-afoot-right">
@@ -584,6 +590,7 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
 <div class="fl-toast" id="fl-toast" role="status" aria-live="polite"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 (function () {
@@ -669,7 +676,7 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
   var SITE = clone(DEFAULT_SITE);
   var TOPPINGS = clone(DEFAULT_TOPPINGS);
   var LOOKS = clone(DEFAULT_LOOKS);
-  var ADMIN_PIN = '1234';
+  var auth = null;
 
   try {
     var savedCms = JSON.parse(localStorage.getItem('pm_cms_v1') || 'null');
@@ -688,7 +695,7 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
           if (ov.largePrice !== undefined) LOOKS[idx].largePrice = Math.max(0, parseInt(ov.largePrice, 10) || 0);
         });
       }
-      if (savedCms.pin && /^\d{4,8}$/.test(savedCms.pin)) ADMIN_PIN = savedCms.pin;
+      /* Firebase Auth handles admin access */
     }
   } catch (e) {}
 
@@ -697,7 +704,6 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
       site: clone(SITE),
       toppings: clone(TOPPINGS),
       looks: LOOKS.map(function (L) { return { name: L.name, desc: L.desc, basePrice: L.basePrice, largePrice: L.largePrice }; }),
-      pin: ADMIN_PIN,
       updatedAt: Date.now()
     };
   }
@@ -719,7 +725,7 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
         if (ov.largePrice !== undefined) LOOKS[idx].largePrice = Math.max(0, parseInt(ov.largePrice, 10) || 0);
       });
     }
-    if (data.pin && /^\d{4,8}$/.test(String(data.pin))) ADMIN_PIN = String(data.pin);
+    /* Firebase Auth handles admin access */
   }
 
   function saveCmsLocal() {
@@ -747,11 +753,12 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
   try {
     if (window.firebase && window.firebase.initializeApp && window.firebase.firestore) {
       var fbApp = window.firebase.apps && window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(FIREBASE_CONFIG);
+      if (window.firebase.auth) auth = window.firebase.auth(fbApp);
       db = window.firebase.firestore(fbApp);
       cmsDocRef = db.collection('config').doc('pisang_moy');
     }
   } catch (e) {
-    db = null; cmsDocRef = null;
+    db = null; auth = null; cmsDocRef = null;
   }
 
   function saveCms() {
@@ -1301,8 +1308,11 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
   var adminBtn = document.getElementById('fl-admin-btn');
   var adminLoginEl = document.getElementById('fl-admin-login');
   var adminAppEl = document.getElementById('fl-admin-app');
-  var pinInput = document.getElementById('fl-pin-input');
+  var emailInput = document.getElementById('fl-auth-email');
+  var passInput = document.getElementById('fl-auth-pass');
+  var loginBtn = document.getElementById('fl-auth-submit');
   var pinErr = document.getElementById('fl-pin-err');
+  var adminEmailLabel = document.getElementById('fl-admin-email-label');
   var adminUnlocked = false;
   var resetArmed = false;
 
@@ -1352,7 +1362,7 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
     document.getElementById('ed-foot-title').value = SITE.footTitle;
     document.getElementById('ed-foot-desc').value = SITE.footDesc;
     document.getElementById('ed-wa').value = SITE.waDisplay;
-    document.getElementById('ed-new-pin').value = '';
+    if (adminEmailLabel) adminEmailLabel.textContent = (auth && auth.currentUser && auth.currentUser.email) ? auth.currentUser.email : '-';
     resetArmed = false;
     document.getElementById('fl-admin-reset').textContent = 'Reset ke Pengaturan Awal';
   }
@@ -1363,10 +1373,18 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
     if (adminUnlocked) {
       renderAdminForms();
     } else {
-      pinInput.value = '';
+      passInput.value = '';
       pinErr.textContent = '';
-      setTimeout(function () { pinInput.focus(); }, 60);
+      setTimeout(function () { (emailInput.value ? passInput : emailInput).focus(); }, 60);
     }
+  }
+
+  if (auth) {
+    auth.onAuthStateChanged(function (user) {
+      adminUnlocked = !!user;
+      if (adminEmailLabel) adminEmailLabel.textContent = (user && user.email) ? user.email : '-';
+      if (adminDlg.open) showAdminState();
+    });
   }
 
   adminBtn.addEventListener('click', function () {
@@ -1378,17 +1396,46 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
   adminDlg.addEventListener('click', function (e) { if (e.target === adminDlg) closeDialog(adminDlg, adminBtn); });
 
   function tryUnlockAdmin() {
-    if (pinInput.value.trim() === ADMIN_PIN) {
-      adminUnlocked = true;
-      pinErr.textContent = '';
-      showAdminState();
-    } else {
-      pinErr.textContent = 'PIN salah. Coba lagi (default: 1234).';
-      pinInput.select();
+    var em = (emailInput.value || '').trim();
+    var pw = passInput.value || '';
+    if (!em || !pw) {
+      pinErr.textContent = 'Masukkan email dan password admin.';
+      return;
     }
+    if (!auth) {
+      pinErr.textContent = 'Koneksi Firebase Auth belum siap.';
+      return;
+    }
+    pinErr.textContent = '';
+    loginBtn.disabled = true;
+    loginBtn.textContent = 'Memeriksa...';
+    auth.signInWithEmailAndPassword(em, pw).then(function () {
+      adminUnlocked = true;
+      passInput.value = '';
+      showAdminState();
+      showToast('Login Admin berhasil');
+    }).catch(function () {
+      pinErr.textContent = 'Email atau password salah. Coba lagi.';
+      passInput.focus();
+      passInput.select();
+    }).then(function () {
+      loginBtn.disabled = false;
+      loginBtn.textContent = 'Masuk Admin';
+    });
   }
-  document.getElementById('fl-pin-submit').addEventListener('click', tryUnlockAdmin);
-  pinInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); tryUnlockAdmin(); } });
+  loginBtn.addEventListener('click', tryUnlockAdmin);
+  emailInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); passInput.focus(); } });
+  passInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); tryUnlockAdmin(); } });
+
+  document.getElementById('fl-auth-reset-btn').addEventListener('click', function () {
+    var email = auth && auth.currentUser && auth.currentUser.email;
+    if (!auth || !email) { showToast('Belum login admin'); return; }
+    auth.sendPasswordResetEmail(email).then(function () {
+      showToast('Link ganti password dikirim ke email');
+    }).catch(function () {
+      showToast('Gagal mengirim email reset password');
+    });
+  });
 
   var atabs = $$('.fl-atab');
   var apanels = $$('.fl-apanel');
@@ -1427,16 +1474,6 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
     SITE.footDesc = document.getElementById('ed-foot-desc').value.trim() || DEFAULT_SITE.footDesc;
     SITE.waDisplay = document.getElementById('ed-wa').value.trim() || DEFAULT_SITE.waDisplay;
 
-    var newPin = document.getElementById('ed-new-pin').value.trim();
-    if (newPin) {
-      if (/^\d{4,8}$/.test(newPin)) {
-        ADMIN_PIN = newPin;
-        document.getElementById('ed-new-pin').value = '';
-      } else {
-        showToast('PIN harus 4–8 digit angka');
-        return;
-      }
-    }
     applySiteData();
     showToast('Menyimpan perubahan...');
     saveCms().then(function (synced) {
@@ -1446,9 +1483,17 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
   });
 
   document.getElementById('fl-admin-lock').addEventListener('click', function () {
-    adminUnlocked = false;
-    showAdminState();
-    showToast('Dashboard Admin dikunci');
+    if (auth && auth.currentUser) {
+      auth.signOut().then(function () {
+        adminUnlocked = false;
+        showAdminState();
+        showToast('Berhasil keluar dari Admin');
+      });
+    } else {
+      adminUnlocked = false;
+      showAdminState();
+      showToast('Berhasil keluar dari Admin');
+    }
   });
 
   var resetBtn = document.getElementById('fl-admin-reset');
@@ -1461,7 +1506,6 @@ body{margin:0;background:var(--bg-page);color:var(--ink);font-family:"Archivo",s
     SITE = clone(DEFAULT_SITE);
     TOPPINGS = clone(DEFAULT_TOPPINGS);
     LOOKS = clone(DEFAULT_LOOKS);
-    ADMIN_PIN = '1234';
     try { localStorage.removeItem('pm_cms_v1'); } catch (e) {}
     applySiteData();
     renderAdminForms();
